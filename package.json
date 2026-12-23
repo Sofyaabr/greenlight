@@ -1,0 +1,11 @@
+{
+  "name": "greenlight-job-search",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node start.mjs",
+    "sweep": "node sweep/sweep.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

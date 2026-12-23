@@ -1,0 +1,35 @@
+name: Update jobs
+on:
+  schedule: [{ cron: '20 13 * * *' }]   # every morning, about 6am Pacific
+  workflow_dispatch:
+  push: { branches: [main] }
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: update, cancel-in-progress: false }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm test
+      - name: Bring back yesterday's list
+        run: |
+          mkdir -p site/data
+          git fetch --depth 1 origin data && git show FETCH_HEAD:jobs.json > site/data/jobs.json || rm -f site/data/jobs.json
+      - name: Check every company
+        run: npm run sweep
+        env: { FIRECRAWL_API_KEY: '${{ secrets.FIRECRAWL_API_KEY }}' }
+      - name: Keep today's list for tomorrow
+        run: |
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          blob=$(git hash-object -w site/data/jobs.json)
+          tree=$(printf '100644 blob %s\tjobs.json\n' "$blob" | git mktree)
+          git push --force origin "$(git commit-tree "$tree" -m 'Latest jobs'):refs/heads/data"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v5
