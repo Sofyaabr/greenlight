@@ -4,6 +4,7 @@ import { roleOf, levelOf, placeOf, tidyPlace } from '../site/roles.js';
 import { scoreJob, DEFAULT_PREFS } from '../site/score.js';
 import { skillsIn, skillWeights } from '../site/skills.js';
 import { parseFound } from '../site/found.js';
+import { peopleLinks, interviewPrompt } from '../site/prep.js';
 import { payOf, toText, isoDate } from '../sweep/text.mjs';
 
 test('real titles land in the right kind of role', () => {
@@ -128,4 +129,16 @@ test('on GitHub, a site that keeps refusing is left alone quickly', async () => 
     const r = await SOURCES.workday({ tenant: 't', dc: 'wd1', site: 'S' }, () => true, known);
     assert.equal(r.listed, 4); assert.equal(r.jobs.length, 1); assert.equal(detail, 2); assert.match(r.note, /3 new left/);
   } finally { globalThis.fetch = real; delete process.env.LIGHT_WORKDAY; }
+});
+
+test('people searches and interview prep use only what is known', () => {
+  const q = l => new URL(l.url).searchParams;
+  const plain = peopleLinks('Disney'), full = peopleLinks('Live Nation / Ticketmaster', ' "USC" ');
+  assert.equal(plain.length, 4); assert.equal(q(plain[0]).get('keywords'), '"Disney"'); assert.equal(q(plain[0]).get('network'), '["F"]'); assert.equal(q(plain[1]).get('network'), '["S"]');
+  assert.equal(q(full[2]).get('keywords'), '("Live Nation" OR "Ticketmaster") "USC"'); assert.equal(q(full[2]).get('network'), null);
+  assert.equal(new URL(peopleLinks('A&E #1')[0].url).searchParams.get('keywords'), '"A&E #1"');
+  const p = interviewPrompt({ title: 'Analyst', company: 'Disney', desc: 'Forecasting' }, { has: ['Excel'], missing: ['SAP'], resume: 'CV TEXT', notes: 'Met Sam' });
+  for (const t of ['Analyst at Disney', 'THAT I HAVE: Excel', "HAVEN'T LISTED: SAP", 'CV TEXT', 'Met Sam']) assert.ok(p.includes(t), t);
+  const bare = interviewPrompt({ title: 'Analyst', company: 'Disney' });
+  assert.ok(bare.includes('Ask me to paste it') && !/undefined|MY NOTES|SKILLS IT/.test(bare));
 });

@@ -6,7 +6,7 @@ export const DEFAULT_PREFS = {
   ready: false,
   roles: { production: 'top', royalties: 'open', deals: 'open', fpa: 'top', accounting: 'open', revenue: 'open', strategy: 'top', bizops: 'open', analytics: 'open' },
   levels: [], places: [], remote: true,
-  skills: [], avoid: [], minPay: 0,
+  skills: [], avoid: [], minPay: 0, school: '',
   stars: null, // null = use the defaults from companies.json
 };
 

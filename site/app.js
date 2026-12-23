@@ -3,6 +3,7 @@ import { DEFAULT_PREFS, scoreJob } from './score.js';
 import { skillsIn, skillWeights } from './skills.js';
 import { readResume, ResumeError } from './resume.js';
 import { foundPrompt, parseFound } from './found.js';
+import { peopleLinks, interviewPrompt } from './prep.js';
 
 // ---------- small helpers ----------
 const $ = s => document.querySelector(s);
@@ -31,6 +32,8 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : null;
 let toastTimer;
 function toast(msg, label, act) {
   clearTimeout(toastTimer);
+  // An open dialog covers the page, so the message has to sit inside it to be seen.
+  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append($('#toast'));
   $('#toast').replaceChildren(h('div', {}, msg, label && h('button', { onclick: () => { $('#toast').replaceChildren(); act(); } }, label)));
   toastTimer = setTimeout(() => $('#toast').replaceChildren(), 7000);
 }
@@ -42,7 +45,7 @@ function tidy(s) {
   const b = blank(), p = s?.prefs || {};
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}), arr = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
   const apps = Object.fromEntries(Object.entries(obj(s?.apps)).filter(([, a]) => a && STAGES.some(x => x.id === a.stage) && a.title));
-  return { prefs: { ...b.prefs, ...p, roles: { ...b.prefs.roles, ...obj(p.roles) }, levels: arr(p.levels), places: arr(p.places), skills: arr(p.skills), avoid: arr(p.avoid), minPay: +p.minPay || 0, stars: Array.isArray(p.stars) ? arr(p.stars) : null },
+  return { prefs: { ...b.prefs, ...p, roles: { ...b.prefs.roles, ...obj(p.roles) }, levels: arr(p.levels), places: arr(p.places), skills: arr(p.skills), avoid: arr(p.avoid), minPay: +p.minPay || 0, school: typeof p.school === 'string' ? p.school : '', stars: Array.isArray(p.stars) ? arr(p.stars) : null },
     apps, hidden: obj(s?.hidden), found: (Array.isArray(s?.found) ? s.found : []).filter(j => j?.id && j.title && j.company && Array.isArray(j.metros) && typeof j.desc === 'string' && daysSince(j.firstSeen) <= 30), resume: typeof s?.resume?.text === 'string' ? { name: String(s.resume.name || 'Résumé'), text: s.resume.text.slice(0, 40000), skills: arr(s.resume.skills), added: s.resume.added || iso() } : null, backedUp: s?.backedUp || null };
 }
 const STAGES = [
@@ -152,6 +155,7 @@ function jobDetail(m) {
       h('button', { class: 'btn', onclick: () => move('applied', 'Moved to Applied.') }, 'I applied'),
       h('button', { class: 'btn', onclick: () => move('saved', 'Saved to Applications.') }, 'Save'),
       h('button', { class: 'btn', onclick: () => copyPrompt(j) }, 'Copy résumé prompt'),
+      h('button', { class: 'btn', onclick: () => peopleDialog(j.company) }, 'Who do I know there?'),
       h('button', { class: 'btn plain', onclick: () => {
         if (hidden) delete S.hidden[j.id]; else S.hidden[j.id] = iso();
         save(); if (ui.open) ui.closeDetail(); ui.redraw();
@@ -181,6 +185,22 @@ LOCATION: ${j.location || 'not listed'}
 
 ${j.desc || ''}${S.resume ? `\n\nMY RÉSUMÉ\n${S.resume.text}` : ''}`;
   try { await navigator.clipboard.writeText(text); toast(S.resume ? 'Copied with your résumé. Paste it into Claude.' : 'Copied. Paste it into Claude along with your résumé.'); }
+  catch { const d = dialog('Copy this prompt', h('textarea', { rows: 12, readonly: true, value: text })); d.querySelector('textarea').select(); }
+}
+
+function peopleDialog(company) {
+  const box = h('div', {}), draw = () => box.replaceChildren(...peopleLinks(company, S.prefs.school).map(l => h('div', { class: 'role' }, h('div', {}, h('b', { style: 'font-weight:600' }, l.name), h('div', { class: 'small soft' }, l.hint)),
+    h('a', { class: 'btn small', href: l.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Search LinkedIn: ${l.name}` }, 'Search LinkedIn'))));
+  draw();
+  const d = dialog(`Who do I know at ${company}?`, h('p', { class: 'soft small' }, 'A referral can get your application a closer look, so check before you apply. These open LinkedIn searches, so sign in there first. Some results may be people who used to work there.'),
+    field('Your school (optional)', h('input', { value: S.prefs.school, placeholder: 'As it appears on LinkedIn', oninput: e => { S.prefs.school = e.target.value.slice(0, 120); save(); draw(); }, onkeydown: e => { if (e.key === 'Enter') e.preventDefault(); } })),
+    box, h('div', { class: 'end' }, h('button', { type: 'button', class: 'btn go', onclick: () => d.close() }, 'Done')));
+}
+async function copyInterview(a, notes) {
+  const asks = skillsIn(`${a.title}\n${a.desc || ''}`), have = new Set(S.prefs.skills);
+  const text = interviewPrompt(a, { has: asks.filter(s => have.has(s)), missing: asks.filter(s => !have.has(s)), resume: S.resume?.text, notes });
+  const inside = [S.resume && 'your résumé', notes.trim() && 'your notes'].filter(Boolean).join(' and ');
+  try { await navigator.clipboard.writeText(text); toast(`Copied${inside ? ` with ${inside}` : ''}. Paste it into Claude${S.resume ? '' : ' along with your résumé'}.`); }
   catch { const d = dialog('Copy this prompt', h('textarea', { rows: 12, readonly: true, value: text })); d.querySelector('textarea').select(); }
 }
 
@@ -269,7 +289,7 @@ function stats(apps) {
 }
 
 function dialog(title, ...kids) {
-  const d = h('dialog', { onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, h('form', { method: 'dialog' }, h('h1', {}, title), kids));
+  const d = h('dialog', { onclose: () => { if (d.contains($('#toast'))) document.body.append($('#toast')); d.remove(); }, onclick: e => { if (e.target === d) d.close(); } }, h('form', { method: 'dialog' }, h('h1', {}, title), kids));
   document.body.append(d); d.showModal(); return d;
 }
 const field = (label, input) => h('label', { class: 'f' }, label, input);
@@ -293,6 +313,11 @@ function editApp(id) {
   const d = dialog(id ? a.title : 'Add a job',
     id ? h('p', { class: 'soft', style: 'margin-top:-10px' }, [a.company, a.location, pay(a.pay)].filter(Boolean).join(' · '))
       : [h('div', { class: 'two' }, field('Job title', inp('title')), field('Company', inp('company'))), field('Link', inp('url', { type: 'url', placeholder: 'https://' }))],
+    id ? h('div', { class: 'chips' },
+      h('button', { type: 'button', class: 'btn', onclick: () => copyInterview(a, i.notes.value) }, 'Copy interview prep'),
+      h('button', { type: 'button', class: 'btn', onclick: () => peopleDialog(a.company) }, 'Who do I know there?'),
+      a.desc ? h('button', { type: 'button', class: 'btn', onclick: () => copyPrompt(a) }, 'Copy résumé prompt') : null,
+      safeUrl(a.url) ? h('a', { class: 'btn', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open listing') : null) : null,
     id && gone(id) ? h('p', { class: 'small soft' }, 'This listing is no longer on the company’s site. The description is still saved here.') : null,
     h('div', { class: 'two' }, field('Stage', i.stage), field('Date applied', inp('applied', { type: 'date' }))),
     h('div', { class: 'two' }, field('Next step', inp('next', { placeholder: 'Phone screen, follow up…' })), field('When', inp('nextDate', { type: 'date' }))),
@@ -303,8 +328,6 @@ function editApp(id) {
     a.desc ? h('details', {}, h('summary', { class: 'soft' }, 'Job description'), h('div', { class: 'desc small', style: 'margin-top:8px' }, a.desc)) : null,
     h('div', { class: 'end' },
       id ? h('button', { type: 'button', class: 'btn plain danger left', onclick: () => { const keep = S.apps[id]; delete S.apps[id]; save(); d.close(); render(); toast('Removed from Applications.', 'Undo', () => { S.apps[id] = keep; save(); render(); }); } }, 'Remove') : null,
-      id && a.desc ? h('button', { type: 'button', class: 'btn', onclick: () => copyPrompt(a) }, 'Copy résumé prompt') : null,
-      safeUrl(a.url) ? h('a', { class: 'btn', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open listing') : null,
       h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'Cancel'),
       h('button', { type: 'button', class: 'btn go', onclick: () => { if (store()) d.close(); } }, 'Save')));
 }
