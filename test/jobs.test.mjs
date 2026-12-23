@@ -98,3 +98,13 @@ test('résumé matching', () => {
   assert.equal(near.score, 100); assert.ok(near.score - far.score > 15); assert.deepEqual(far.fit.has, ['Excel']); assert.equal(far.fit.missing.length, 4);
   for (const m of [near, far]) assert.equal(m.why.reduce((a, x) => a + x.pts, 0), m.score);
 });
+
+test('pacing slows once per burst and honours the wait a site asks for', async () => {
+  const { turn, slowDown } = await import('../sweep/sources.mjs');
+  const lane = { gap: 20, next: 0 }, t0 = Date.now();
+  await Promise.all([1, 2, 3, 4].map(() => turn(lane)));
+  assert.ok(Date.now() - t0 >= 55, 'requests are spread out');
+  const sent = Date.now() - 5; slowDown(lane, '2', sent); const g = lane.gap;
+  slowDown(lane, '2', sent); assert.equal(lane.gap, g, 'a burst counts once');
+  assert.ok(lane.next - Date.now() > 1800);
+});

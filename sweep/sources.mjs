@@ -6,15 +6,44 @@ import { toText, decode, isoDate } from './text.mjs';
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; personal-job-search; one sweep a day)' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Companies on the same hiring system share its limit, so they share one queue.
+// It starts brisk, and slows down for everyone in the queue when the site says "too many requests".
+const lanes = new Map();
+function laneFor(url) {
+  const host = new URL(url).host, key = host.endsWith('.myworkdayjobs.com') ? 'workday' : host;
+  if (!lanes.has(key)) lanes.set(key, { gap: 60, next: 0 });
+  return lanes.get(key);
+}
+export async function turn(lane) {
+  for (;;) {
+    const wait = lane.next - Date.now();
+    if (wait <= 0) { lane.next = Date.now() + lane.gap; return; }
+    await sleep(wait);
+  }
+}
+export function slowDown(lane, retryAfter, sentAt) {
+  // Several requests can be refused at once; only the first of a burst slows the lane.
+  if (sentAt < (lane.slowed || 0)) return;
+  const secs = Number(retryAfter), pause = secs > 0 ? Math.min(secs, 90) * 1000 : 8000;
+  lane.gap = Math.min(lane.gap * 2 + 150, 2500);
+  lane.slowed = Date.now();
+  lane.next = Math.max(lane.next, Date.now() + pause);
+}
+
 async function get(url, opts = {}, tries = 3) {
-  for (let i = 1; ; i++) {
+  const lane = laneFor(url); let refused = 0;
+  for (let i = 1; ;) {
+    await turn(lane);
+    const sentAt = Date.now();
     try {
       const r = await fetch(url, { ...opts, headers: { ...UA, ...opts.headers }, signal: AbortSignal.timeout(opts.ms || 25000) });
       if (r.ok) return r;
-      const e = new Error(`HTTP ${r.status}`); e.final = r.status < 500 && r.status !== 429; throw e;
+      await r.body?.cancel();
+      if (r.status === 429 && ++refused <= 6) { slowDown(lane, r.headers.get('retry-after'), sentAt); continue; }
+      const e = new Error(`HTTP ${r.status}`); e.final = r.status < 500; throw e;
     } catch (e) {
       if (e.final || i >= tries) throw e;
-      await sleep(800 * i * i);
+      await sleep(800 * i * i); i++;
     }
   }
 }
