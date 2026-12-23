@@ -1,6 +1,7 @@
 // Reads every company in companies.json and writes site/data/jobs.json.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { SOURCES, pool } from './sources.mjs';
+import { todayPage } from './today.mjs';
 import { payOf } from './text.mjs';
 import { skillsIn } from '../site/skills.js';
 import { roleOf, levelOf, placeOf, tidyPlace } from '../site/roles.js';
@@ -14,6 +15,11 @@ const oldJobs = new Map(old.jobs.map(j => [j.id, j])), oldCo = new Map(old.compa
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 function finish(c, j) {
+  if (j.reuse) {
+    const o = j.reuse, role = roleOf(o.title), last = o.seen || o.firstSeen;
+    if (!role || (!j.seen && Date.now() - new Date(last) > 21 * 864e5)) return null;
+    return { ...o, role, level: levelOf(o.title), skills: skillsIn(`${o.title}\n${o.desc}`), seen: j.seen ? today : last };
+  }
   const title = j.title.replace(/\s+/g, ' ').trim(), role = roleOf(title);
   if (!role || !/^https:\/\//.test(j.url || '')) return null;
   const place = placeOf(j.location || j.slug || '', j.country);
@@ -21,7 +27,8 @@ function finish(c, j) {
   const id = `${slug(c.name)}:${j.key}`;
   return { id, company: c.name, title, role, level: levelOf(title), location: tidyPlace(j.location || '') || 'See listing',
     metros: place.metros, remote: place.remote || /\bremote\b/i.test(title), url: j.url, posted: j.posted || null,
-    firstSeen: oldJobs.get(id)?.firstSeen || today, pay: payOf(j.payText || '') || payOf(j.desc), team: j.team || undefined, skills: skillsIn(`${title}\n${j.desc}`), desc: j.desc.slice(0, 9000) };
+    firstSeen: oldJobs.get(id)?.firstSeen || today, seen: today,
+    late: oldJobs.has(id) ? oldJobs.get(id).late : oldCo.get(c.name)?.ok || undefined, pay: payOf(j.payText || '') || payOf(j.desc), team: j.team || undefined, skills: skillsIn(`${title}\n${j.desc}`), desc: j.desc.slice(0, 9000) };
 }
 
 const results = await pool(companies, 8, async c => {
@@ -30,7 +37,7 @@ const results = await pool(companies, 8, async c => {
   if (only.length && !only.some(o => c.name.toLowerCase().includes(o.toLowerCase()))) return { info: prev || { ...info, ok: false, listed: 0, matched: 0 }, jobs: mine };
   const t0 = Date.now();
   try {
-    const r = await SOURCES[c.ats](c, t => !!roleOf(t));
+    const r = await SOURCES[c.ats](c, t => !!roleOf(t), mine);
     // A board that had plenty of jobs yesterday and none today is broken, not empty.
     if (!r.listed && (!prev || prev.listed > 5)) throw new Error('no postings came back');
     const uniq = new Map();
@@ -53,5 +60,7 @@ console.log(`\n${jobs.length} jobs from ${good} of ${info.length} companies`);
 if (good < info.length / 2) { console.error('More than half the companies failed, so the saved list was left alone.'); process.exit(1); }
 await mkdir(new URL('./', OUT), { recursive: true });
 const tmp = new URL('jobs.json.tmp', OUT);
-await writeFile(tmp, JSON.stringify({ updated: new Date().toISOString(), companies: info, jobs }));
+const list = { updated: new Date().toISOString(), companies: info, jobs };
+await writeFile(tmp, JSON.stringify(list));
+await writeFile(new URL('site/today.html', ROOT), todayPage(list));
 await rename(tmp, OUT);

@@ -21,7 +21,7 @@ jobs:
           git fetch --depth 1 origin data && git show FETCH_HEAD:jobs.json > site/data/jobs.json || rm -f site/data/jobs.json
       - name: Check every company
         run: npm run sweep
-        env: { FIRECRAWL_API_KEY: '${{ secrets.FIRECRAWL_API_KEY }}' }
+        env: { FIRECRAWL_API_KEY: '${{ secrets.FIRECRAWL_API_KEY }}', LIGHT_WORKDAY: '1' }
       - name: Keep today's list for tomorrow
         run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com

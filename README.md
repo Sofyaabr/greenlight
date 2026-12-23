@@ -24,3 +24,6 @@ Edit `companies.json`. `"star": true` makes a company a priority by default. For
 `link` is text found in every job link on that page. If the page can't be read directly, Firecrawl is tried automatically. It works without a key in small amounts; to raise the limit, add your own key as a repository secret named `FIRECRAWL_API_KEY`.
 
 `npm run sweep -- Netflix Fox` checks just those companies. `npm test` runs the tests.
+
+## Morning report
+Claude Duet can read the new jobs each day and report the best ones. The message to paste is in [DUET.md](DUET.md).

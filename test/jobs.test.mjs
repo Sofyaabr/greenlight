@@ -108,3 +108,12 @@ test('pacing slows once per burst and honours the wait a site asks for', async (
   slowDown(lane, '2', sent); assert.equal(lane.gap, g, 'a burst counts once');
   assert.ok(lane.next - Date.now() > 1800);
 });
+
+test('today page shows only new jobs, priority first, and escapes text', async () => {
+  const { todayPage } = await import('../sweep/today.mjs');
+  const j = (company, title, posted, x = {}) => ({ company, title, posted, firstSeen: '2026-12-01', url: 'https://x.com/1', location: 'Burbank, CA', level: 'mid', role: 'fpa', skills: ['Excel'], desc: 'Do <b>things</b>', pay: null, ...x });
+  const page = todayPage({ updated: '2026-12-23T13:00:00Z', companies: [{ name: 'Disney', star: true, ok: true }, { name: 'Roku', ok: true }, { name: 'Fox', ok: false }],
+    jobs: [j('Roku', 'Analyst A', '2026-12-23'), j('Disney', 'Analyst <script>', '2026-12-21'), j('Disney', 'Old one', '2026-11-01'), j('Roku', 'Late one', '2026-12-10', { late: true, firstSeen: '2026-12-22' })] });
+  assert.ok(!page.includes('<script>') && !page.includes('Old one') && page.includes('Late one') && page.includes('3 new jobs'));
+  assert.ok(page.indexOf('<b>Disney') < page.indexOf('<b>Roku')); assert.ok(page.includes('Not checked today: Fox'));
+});

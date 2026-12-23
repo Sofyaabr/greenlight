@@ -39,7 +39,7 @@ async function get(url, opts = {}, tries = 3) {
       const r = await fetch(url, { ...opts, headers: { ...UA, ...opts.headers }, signal: AbortSignal.timeout(opts.ms || 25000) });
       if (r.ok) return r;
       await r.body?.cancel();
-      if (r.status === 429 && ++refused <= 6) { slowDown(lane, r.headers.get('retry-after'), sentAt); continue; }
+      if (r.status === 429 && ++refused <= 3) { slowDown(lane, r.headers.get('retry-after'), sentAt); continue; }
       const e = new Error(`HTTP ${r.status}`); e.final = r.status < 500; throw e;
     } catch (e) {
       if (e.final || i >= tries) throw e;
@@ -107,7 +107,37 @@ async function smartrecruiters(c, keep) {
   return { listed: all.length, jobs };
 }
 
-async function workday(c, keep) {
+const tail = u => safeDecode(u).split('/').filter(Boolean).pop();
+const workdayDetail = async (base, path) => {
+  const { jobPostingInfo: d } = await json(base + path, { headers: { accept: 'application/json' } });
+  return { key: d.jobReqId || path, title: d.title, url: d.externalUrl, posted: isoDate(d.startDate), country: d.country?.descriptor,
+    location: [d.location, ...(d.additionalLocations || [])].filter(Boolean).join('; ') + (/^(fully )?remote/i.test(d.remoteType || '') ? ' (Remote)' : ''),
+    desc: toText(d.jobDescription) };
+};
+
+// Workday allows very few requests from shared servers like GitHub's. There, read the one-request
+// sitemap each company publishes and open only the jobs we haven't seen before.
+async function workdayLight(c, keep, known) {
+  const host = `https://${c.tenant}.${c.dc}.myworkdayjobs.com`, base = `${host}/wday/cxs/${c.tenant}/${c.site}`;
+  const all = locs(await html(`${host}/${c.site}/siteMap.xml`)).filter(u => u.includes('/job/'));
+  const title = u => tail(u).replace(/_[^_]*$/, '').replace(/\b(FP|F|M)-(A|S)\b/g, '$1&$2').replace(/-+/g, ' ');
+  const have = new Map(known.map(j => [tail(j.url), j])), listed = new Set(all.map(tail));
+  const jobs = []; let unread = 0;
+  for (const u of all) {
+    const old = have.get(tail(u));
+    if (old) { jobs.push({ reuse: old, seen: true }); continue; }
+    if (!keep(title(u))) continue;
+    // Once refused, leave the rest for tomorrow rather than keep asking.
+    if (unread) { unread++; continue; }
+    try { jobs.push(await workdayDetail(base, u.slice(u.indexOf('/job/')))); } catch { unread++; }
+  }
+  // The sitemap stops at 100 jobs. Past that, a missing job may still be open, so it stays for a while.
+  if (all.length >= 100) for (const j of known) if (!listed.has(tail(j.url))) jobs.push({ reuse: j });
+  return { listed: all.length, jobs, note: [all.length >= 100 && '100 at most', unread && `${unread} new left for next time`].filter(Boolean).join(', ') };
+}
+
+async function workday(c, keep, known) {
+  if (process.env.LIGHT_WORKDAY) return workdayLight(c, keep, known);
   const base = `https://${c.tenant}.${c.dc}.myworkdayjobs.com/wday/cxs/${c.tenant}/${c.site}`;
   const page = offset => json(`${base}/jobs`, post({ limit: 20, offset, searchText: '', appliedFacets: {} }));
   const first = await page(0);
@@ -115,12 +145,7 @@ async function workday(c, keep) {
   const rest = await pool(offsets, 3, page);
   const seen = new Map();
   for (const j of [first, ...rest].flatMap(p => p.jobPostings || [])) if (j.externalPath) seen.set(j.externalPath, j);
-  const jobs = await details([...seen.values()].filter(j => keep(j.title)), async j => {
-    const { jobPostingInfo: d } = await json(base + j.externalPath, { headers: { accept: 'application/json' } });
-    return { key: d.jobReqId || j.externalPath, title: d.title, url: d.externalUrl, posted: isoDate(d.startDate), country: d.country?.descriptor,
-      location: [d.location, ...(d.additionalLocations || [])].filter(Boolean).join('; ') + (/^(fully )?remote/i.test(d.remoteType || '') ? ' (Remote)' : ''),
-      desc: toText(d.jobDescription) };
-  });
+  const jobs = await details([...seen.values()].filter(j => keep(j.title)), j => workdayDetail(base, j.externalPath));
   return { listed: seen.size, jobs };
 }
 
