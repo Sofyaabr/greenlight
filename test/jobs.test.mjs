@@ -117,3 +117,15 @@ test('today page shows only new jobs, priority first, and escapes text', async (
   assert.ok(!page.includes('<script>') && !page.includes('Old one') && page.includes('Late one') && page.includes('3 new jobs'));
   assert.ok(page.indexOf('<b>Disney') < page.indexOf('<b>Roku')); assert.ok(page.includes('Not checked today: Fox'));
 });
+
+test('on GitHub, a site that keeps refusing is left alone quickly', async () => {
+  const { SOURCES } = await import('../sweep/sources.mjs');
+  const real = globalThis.fetch; let detail = 0; process.env.LIGHT_WORKDAY = '1';
+  const urls = [1, 2, 3, 4].map(n => `<loc>https://t.wd1.myworkdayjobs.com/S/job/LA/Financial-Analyst_R${n}</loc>`).join('');
+  globalThis.fetch = async u => u.endsWith('.xml') ? new Response(urls) : (detail++, new Response('', { status: 429, headers: { 'retry-after': '1' } }));
+  try {
+    const known = [{ title: 'Financial Analyst', url: 'https://t.wd1.myworkdayjobs.com/S/job/LA/Financial-Analyst_R1' }];
+    const r = await SOURCES.workday({ tenant: 't', dc: 'wd1', site: 'S' }, () => true, known);
+    assert.equal(r.listed, 4); assert.equal(r.jobs.length, 1); assert.equal(detail, 2); assert.match(r.note, /3 new left/);
+  } finally { globalThis.fetch = real; delete process.env.LIGHT_WORKDAY; }
+});

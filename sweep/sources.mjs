@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // It starts brisk, and slows down for everyone in the queue when the site says "too many requests".
 const lanes = new Map();
 function laneFor(url) {
-  const host = new URL(url).host, key = host.endsWith('.myworkdayjobs.com') ? 'workday' : host;
+  const host = new URL(url).host, key = !host.endsWith('.myworkdayjobs.com') ? host : url.endsWith('.xml') ? 'workday sitemaps' : 'workday';
   if (!lanes.has(key)) lanes.set(key, { gap: 60, next: 0 });
   return lanes.get(key);
 }
@@ -34,12 +34,15 @@ async function get(url, opts = {}, tries = 3) {
   const lane = laneFor(url); let refused = 0;
   for (let i = 1; ;) {
     await turn(lane);
+    if (lane.closed) throw Object.assign(new Error('HTTP 429'), { final: true });
     const sentAt = Date.now();
     try {
       const r = await fetch(url, { ...opts, headers: { ...UA, ...opts.headers }, signal: AbortSignal.timeout(opts.ms || 25000) });
       if (r.ok) return r;
       await r.body?.cancel();
-      if (r.status === 429 && ++refused <= 3) { slowDown(lane, r.headers.get('retry-after'), sentAt); continue; }
+      // On a shared server, waiting rarely helps, so one more try is enough before leaving that site alone today.
+      if (r.status === 429 && process.env.LIGHT_WORKDAY && refused) lane.closed = true;
+      if (r.status === 429 && !lane.closed && ++refused <= 3) { slowDown(lane, r.headers.get('retry-after'), sentAt); continue; }
       const e = new Error(`HTTP ${r.status}`); e.final = r.status < 500; throw e;
     } catch (e) {
       if (e.final || i >= tries) throw e;
