@@ -29,4 +29,4 @@ Edit `companies.json`. `"star": true` makes a company a priority by default. For
 Claude Duet can read the new jobs each day and report the best ones. The message to paste is in [DUET.md](DUET.md).
 
 ## Keeping every company fresh
-GitHub checks most companies every morning. Nine use Workday, which refuses GitHub: Warner Bros. Discovery, Fox, AMC Networks, CAA, Universal Music, Warner Music, iHeartMedia, Live Nation and sometimes Pixar. Double-click `Refresh Greenlight.command` on this Mac at least once a week to update them. After 7 days without a refresh, their jobs drop off the site.
+GitHub checks most companies every morning. Nine use Workday, which refuses GitHub: Warner Bros. Discovery, Fox, Pixar, AMC Networks, CAA, Universal Music, Warner Music, iHeartMedia and Live Nation. A Claude cloud task runs `sweep/workday.sh` earlier each morning to read those, and GitHub adds them when it publishes. If the cloud task ever stops, double-click `Refresh Greenlight.command` at least once a week. After 7 days without either, their jobs drop off the site.

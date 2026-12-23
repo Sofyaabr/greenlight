@@ -19,6 +19,8 @@ jobs:
         run: |
           mkdir -p site/data
           git fetch --depth 1 origin data && git show FETCH_HEAD:jobs.json > site/data/jobs.json || rm -f site/data/jobs.json
+      - name: Bring in the Workday companies, read from the cloud
+        run: git fetch --depth 1 origin claude/workday-jobs && git show FETCH_HEAD:workday.json > workday.json || rm -f workday.json
       - name: Check every company
         run: npm run sweep
         env: { FIRECRAWL_API_KEY: '${{ secrets.FIRECRAWL_API_KEY }}', LIGHT_WORKDAY: '1' }

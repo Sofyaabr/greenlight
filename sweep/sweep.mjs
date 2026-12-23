@@ -11,6 +11,13 @@ const today = new Date().toISOString().slice(0, 10);
 const only = process.argv.slice(2); // e.g. `npm run sweep -- Netflix Fox`
 const { companies } = JSON.parse(await readFile(new URL('companies.json', ROOT)));
 const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => ({ jobs: [], companies: [] }));
+// Workday companies are read from the cloud and arrive in workday.json. Use whichever copy is newer.
+const cloud = await readFile(new URL('workday.json', ROOT), 'utf8').then(JSON.parse).catch(() => ({ companies: [], jobs: [] }));
+for (const c of cloud.companies) {
+  if (c.checked <= (old.companies.find(o => o.name === c.name)?.checked || '')) continue;
+  old.companies = [...old.companies.filter(o => o.name !== c.name), c];
+  old.jobs = [...old.jobs.filter(j => j.company !== c.name), ...cloud.jobs.filter(j => j.company === c.name)];
+}
 const oldJobs = new Map(old.jobs.map(j => [j.id, j])), oldCo = new Map(old.companies.map(c => [c.name, c]));
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -34,6 +41,11 @@ function finish(c, j) {
 const results = await pool(companies, 8, async c => {
   const info = { name: c.name, group: c.group, star: !!c.star, careers: c.url }, prev = oldCo.get(c.name);
   const mine = old.jobs.filter(j => j.company === c.name);
+  if (process.env.LIGHT_WORKDAY && c.ats === 'workday' && prev?.ok && Date.now() - new Date(prev.checked) < 20 * 36e5) {
+    console.log(`ok    ${c.name.padEnd(28)} already checked today, ${mine.length} jobs`);
+    return { info: { ...prev, ...info }, jobs: mine };
+  }
+  if (process.env.ONLY_ATS && c.ats !== process.env.ONLY_ATS) return { info: prev || { ...info, ok: false, listed: 0, matched: 0 }, jobs: mine };
   if (only.length && !only.some(o => c.name.toLowerCase().includes(o.toLowerCase()))) return { info: prev || { ...info, ok: false, listed: 0, matched: 0 }, jobs: mine };
   const t0 = Date.now();
   try {

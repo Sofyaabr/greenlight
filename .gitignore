@@ -1,5 +1,6 @@
 site/data/
 site/today.html
+workday.json
 node_modules/
 .DS_Store
 .env
