@@ -1,6 +1,6 @@
 # A morning report from Claude Duet
 
-Claude Duet can read the new jobs each morning and tell you which ones are worth your time.
+Claude Duet can read the new jobs every three hours and tell you which ones are worth your time.
 It needs a paid Claude plan. Your résumé goes to your own Claude account, not to Greenlight.
 
 1. Open Claude Duet: the phone or Mac app, or claude.ai/duet in a browser.
